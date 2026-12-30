@@ -1,6 +1,5 @@
 import Dexie, { type Table } from 'dexie';
 import type { AppData, Meal, Tupper } from '../types';
-import { uid } from './calc';
 
 interface Meta { key: string; value: string; }
 
@@ -16,53 +15,77 @@ class MealifyDB extends Dexie {
 
 export const db = new MealifyDB();
 
-export function seedData(): AppData {
-  return {
-    tuppers: [
-      { id: 'tupper-chico', name: 'Chico', tara: 180 },
-      { id: 'tupper-grande', name: 'Grande', tara: 320 },
+/* Datos de ejemplo que versiones anteriores precargaban. Ya no se crean:
+   la app arranca vacía. Solo quedan como referencia para limpiarlos una
+   única vez de las bases ya existentes (ver loadAll). */
+const SEED_TUPPERS: Tupper[] = [
+  { id: 'tupper-chico', name: 'Chico', tara: 180 },
+  { id: 'tupper-grande', name: 'Grande', tara: 320 },
+];
+
+const SEED_MEALS: Array<Omit<Meal, 'currentDay' | 'ingredients'> & {
+  ingredients: Array<{ name: string; grams: number }>;
+}> = [
+  {
+    id: 'meal-ensalada', name: 'Ensalada', dias: 4,
+    tupperId: 'tupper-grande', tara: 320, totalWeight: 1320,
+    ingredients: [
+      { name: 'Lechuga', grams: 400 },
+      { name: 'Tomate', grams: 300 },
+      { name: 'Zanahoria', grams: 200 },
+      { name: 'Huevo', grams: 100 },
     ],
-    meals: [
-      {
-        id: 'meal-ensalada', name: 'Ensalada', dias: 4, sortOrder: 0,
-        tupperId: 'tupper-grande', tara: 320, totalWeight: 1320, currentDay: 1,
-        ingredients: [
-          { id: uid(), name: 'Lechuga', grams: 400 },
-          { id: uid(), name: 'Tomate', grams: 300 },
-          { id: uid(), name: 'Zanahoria', grams: 200 },
-          { id: uid(), name: 'Huevo', grams: 100 },
-        ],
-      },
-      {
-        id: 'meal-pescado', name: 'Pescado', dias: 3, sortOrder: 1,
-        tupperId: 'tupper-chico', tara: 180, totalWeight: 780, currentDay: 1,
-        ingredients: [
-          { id: uid(), name: 'Pescado', grams: 450 },
-          { id: uid(), name: 'Arroz', grams: 150 },
-        ],
-      },
+  },
+  {
+    id: 'meal-pescado', name: 'Pescado', dias: 3,
+    tupperId: 'tupper-chico', tara: 180, totalWeight: 780,
+    ingredients: [
+      { name: 'Pescado', grams: 450 },
+      { name: 'Arroz', grams: 150 },
     ],
-  };
+  },
+];
+
+/** ¿La comida sigue igual que el ejemplo precargado? (se ignora el día actual). */
+function isUnchangedSeedMeal(meal: Meal): boolean {
+  return SEED_MEALS.some((s) =>
+    meal.id === s.id && meal.name === s.name && meal.dias === s.dias &&
+    meal.tupperId === s.tupperId && meal.tara === s.tara &&
+    meal.totalWeight === s.totalWeight &&
+    meal.ingredients.length === s.ingredients.length &&
+    meal.ingredients.every((i, idx) =>
+      i.name === s.ingredients[idx].name && i.grams === s.ingredients[idx].grams),
+  );
 }
 
-/** Carga todo; precarga ejemplos solo la primera vez (flag en meta). */
+/**
+ * Carga todo. La primera vez tras actualizar, borra los ejemplos precargados
+ * que sigan sin cambios (una comida editada por el usuario se respeta) y
+ * los tuppers de ejemplo que ya ninguna comida use. Corre una sola vez.
+ */
 export async function loadAll(): Promise<AppData> {
-  const [tuppers, meals, seeded] = await Promise.all([
-    db.tuppers.toArray(), db.meals.toArray(), db.meta.get('seeded'),
+  const [tuppers, meals, cleaned] = await Promise.all([
+    db.tuppers.toArray(), db.meals.toArray(), db.meta.get('seed-cleanup-v1'),
   ]);
-  if (!seeded) {
-    const seed = seedData();
-    await db.transaction('rw', db.tuppers, db.meals, db.meta, async () => {
-      await db.meta.put({ key: 'seeded', value: '1' });
-      if (tuppers.length === 0 && meals.length === 0) {
-        await db.tuppers.bulkAdd(seed.tuppers);
-        await db.meals.bulkAdd(seed.meals);
-        return seed;
-      }
-    });
-    return { tuppers, meals };
-  }
-  return { tuppers, meals };
+  if (cleaned) return { tuppers, meals };
+
+  const seedMeals = meals.filter(isUnchangedSeedMeal);
+  const keptMeals = meals.filter((m) => !seedMeals.includes(m));
+  const seedTuppers = tuppers.filter((t) =>
+    SEED_TUPPERS.some((s) => s.id === t.id && s.name === t.name && s.tara === t.tara) &&
+    !keptMeals.some((m) => m.tupperId === t.id),
+  );
+
+  await db.transaction('rw', db.tuppers, db.meals, db.meta, async () => {
+    if (seedMeals.length) await db.meals.bulkDelete(seedMeals.map((m) => m.id));
+    if (seedTuppers.length) await db.tuppers.bulkDelete(seedTuppers.map((t) => t.id));
+    await db.meta.put({ key: 'seed-cleanup-v1', value: '1' });
+  });
+
+  return {
+    tuppers: tuppers.filter((t) => !seedTuppers.includes(t)),
+    meals: keptMeals,
+  };
 }
 
 export const putMeal = (m: Meal) => db.meals.put(m);
@@ -100,7 +123,6 @@ export async function replaceAll(data: AppData): Promise<void> {
   await db.transaction('rw', db.tuppers, db.meals, db.meta, async () => {
     await db.tuppers.clear();
     await db.meals.clear();
-    await db.meta.put({ key: 'seeded', value: '1' });
     if (data.tuppers.length) await db.tuppers.bulkAdd(data.tuppers);
     if (data.meals.length) await db.meals.bulkAdd(data.meals);
   });

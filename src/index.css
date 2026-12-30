@@ -23,6 +23,8 @@
   --error-container: #ffd9d4;
   --on-error-container: #410e0b;
   --scrim: rgb(28 27 31 / 0.45);
+  --bg-wash-edge: 38%;
+  --bg-wash-center: 12%;
   color-scheme: light;
 }
 .dark {
@@ -44,6 +46,8 @@
   --error-container: #93000a;
   --on-error-container: #ffdad6;
   --scrim: rgb(0 0 0 / 0.6);
+  --bg-wash-edge: 74%;
+  --bg-wash-center: 58%;
   color-scheme: dark;
 }
 
@@ -135,24 +139,3 @@ input, button, select, textarea { font: inherit; }
   }
 }
 
-/* ── Fondo animado (CSS puro, sin librerías) ──────────────── */
-@keyframes bgSpinSlow {
-  to { transform: rotate(360deg); }
-}
-@keyframes bgDriftA {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(44px, -28px, 0) scale(1.14); }
-}
-@keyframes bgDriftB {
-  from { transform: translate3d(0, 0, 0) scale(1.08); }
-  to { transform: translate3d(-36px, 26px, 0) scale(0.94); }
-}
-.bg-aurora { animation: bgSpinSlow 44s linear infinite; will-change: transform; }
-.bg-drift-a { animation: bgDriftA 24s ease-in-out infinite alternate; will-change: transform; }
-.bg-drift-b { animation: bgDriftB 29s ease-in-out infinite alternate; will-change: transform; }
-@media (prefers-reduced-motion: reduce) {
-  .bg-aurora, .bg-drift-a, .bg-drift-b {
-    animation-duration: 24s !important;
-    animation-iteration-count: infinite !important;
-  }
-}
